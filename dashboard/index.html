@@ -3,10 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Token Radar ranks pre-token protocols by implied value, each with a farm plan, from a sealed snapshot of the protocol universe.">
 <title>Token Radar: pre-token protocols ranked by implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<noscript><div class="noscript"><h1>Token Radar</h1><p>This board needs JavaScript: it ranks the snapshot's pre-token protocols by implied value, with a farm plan for each row, and lets you search, filter and sort them.</p><p>implied = round( tvl_usd x base_multiple x (1 + 0.6 x tanh(clamp(change_7d, -80, 200) / 75)) x (0.55 + 0.45 x ln(1 + min(age_days, 1095)) / ln(1096)) )</p><p>Enable JavaScript to explore the board.</p></div></noscript>
 <a class="skip" href="#board">Skip to the board</a>
 <main id="board" tabindex="-1" aria-busy="true"></main>
 <script src="../data.js"></script>

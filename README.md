@@ -49,22 +49,28 @@ implied = round( tvl_usd
   is not versioned and carries no whole word wrapped/staked/staking, and
   it does not begin with an exchange name. The watchlist is a floor, never
   a ceiling: the board holds all 40 watchlist protocols plus every early
-  protocol below the $5M floor the rule keeps (183 rows in total).
+  protocol below the $5M floor the rule keeps (198 rows in total).
 
 No protocol name is special-cased and no row is hand-picked; the ranking
 is a pure function of the snapshot figures.
 
 ### Farm plans
 
-Each row carries 6-7 steps the page also shows: a fresh wallet, the core
-action for the protocol's category (supply, provide liquidity, stake,
-bridge, deposit, mint or trade), one qualifying action a week, a hold of
-30-60 days by age, the protocol's own points or quests page, a claim
-warning (claim only from the link the protocol itself publishes; never
-pay anyone to claim), and a farm log. Capital scales with TVL
-($50/$100/$150/$250), gas is quoted per chain (Ethereum about $8,
-Solana under $0.10, Base/Arbitrum/Optimism under $0.50), and multi-chain
-protocols get a repeat-on-a-second-chain step.
+Each row carries 9–10 steps the page also shows: a fresh wallet, then the
+category's own core steps — lending gets a supply, a small borrow-and-repay
+loop and a health-factor note; Dexs get a ranged liquidity position, a
+weekly swap and a range reset; yield vaults get a strategy check, a weekly
+claim-or-compound and a test withdrawal; basis trading gets a funding-rate
+note and a hold through one funding cycle; RWA gets its onboarding and
+redemption terms; curators get an allocation check and a second vault.
+After the core steps come one qualifying action a week, a hold of 30–60
+days by age, the protocol's own points or quests page, a claim warning
+(claim only from the link the protocol itself publishes; never pay anyone
+to claim), and a farm log. Capital scales with TVL ($50/$100/$150/$250),
+gas is quoted per chain (Ethereum about $8, Solana under $0.10,
+Base/Arbitrum/Optimism under $0.50), and multi-chain protocols get a
+repeat-on-a-second-chain step. The plans are templates filled from each
+protocol's own record — no protocol name is special-cased.
 
 ### The dashboard
 
@@ -72,7 +78,9 @@ protocols get a repeat-on-a-second-chain step.
 category and chain filters, a watchlist-only toggle, pre-token and live
 tabs, sortable columns, a detail drawer per protocol with the model's own
 inputs, a score breakdown and the farm plan, and a model panel that states
-the formula and calibration — with a sandbox (base-multiple scale and
+the formula and calibration — with a worked example that applies the
+formula to the current rank-1 protocol's own numbers, so a reader can
+check the arithmetic — and a sandbox (base-multiple scale and
 growth weight) that re-ranks the board live. The page recomputes each
 row from the snapshot figures and shows the same number `board.json`
 carries.

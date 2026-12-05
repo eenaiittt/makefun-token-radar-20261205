@@ -96,39 +96,205 @@
     if (c === 'polygon' || c === 'avalanche' || c === 'fantom') return 'under $0.50 of gas';
     return 'about $2 of gas';
   }
-  function actionFor(p, capital, chain) {
-    var c = (p.category || '').toLowerCase();
-    var name = p.name;
-    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'Supply $' + capital + ' of USDC to ' + name + ' on ' + chain + ' and keep the position open.';
-    if (c.indexOf('dex') >= 0 || c.indexOf('yield aggregator') >= 0 || c.indexOf('yield') >= 0 || c.indexOf('leveraged farm') >= 0) return 'Provide $' + capital + ' of liquidity to ' + name + "'s main pool on " + chain + ' and keep the position open.';
-    if (c.indexOf('bridge') >= 0) return 'Bridge $' + capital + ' of USDC to ' + chain + ' through ' + name + ' and use the bridged funds in its app.';
-    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return "Stake $" + capital + " of the chain's staking asset through " + name + ' and keep the receipt.';
-    if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0 || c.indexOf('options') >= 0) return 'Deposit $' + capital + ' of USDC as margin on ' + name + ' and open one small hedge.';
-    if (c.indexOf('prediction') >= 0) return 'Fund $' + capital + ' and place one market position on ' + name + '.';
-    if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0 || c.indexOf('onchain capital') >= 0) return 'Deposit $' + capital + ' into a ' + name + ' vault on ' + chain + ' and keep the shares.';
-    if (c.indexOf('stable') >= 0) return 'Mint or deposit $' + capital + ' of the stable asset through ' + name + ' on ' + chain + '.';
-    if (c.indexOf('rwa') >= 0) return "Mint $" + capital + " of the protocol's yield asset on " + chain + ' and hold it.';
-    if (c.indexOf('insurance') >= 0) return 'Buy $' + capital + ' of cover from ' + name + ' on ' + chain + ' and keep the policy.';
-    if (c.indexOf('basis') >= 0) return 'Deposit $' + capital + ' of USDC into ' + name + "'s basis position on " + chain + ' and keep it open.';
-    if (c.indexOf('launchpad') >= 0) return 'Join ' + name + "'s next launch allocation on " + chain + ' with $' + capital + ' and complete its entry tasks.';
-    if (c.indexOf('gaming') >= 0 || c.indexOf('social') >= 0 || c.indexOf('sofi') >= 0) return 'Create an account on ' + name + ', connect the farm wallet, and complete one daily action on ' + chain + '.';
-    if (c.indexOf('oracle') >= 0) return 'Use ' + name + "'s feed in one transaction on " + chain + ' and hold the position it prices.';
-    if (c.indexOf('nft') >= 0) return 'Mint or list one item through ' + name + ' on ' + chain + ' for about $' + capital + '.';
-    return 'Deposit $' + capital + ' of USDC into ' + name + ' on ' + chain + ' and keep the position open.';
+  // The farm plan per category, the same table lib/model.ts carries: concrete steps for what to do
+  // with this kind of protocol, each with what it costs and how long it takes. The page regenerates
+  // the plan from the row's own record, so the drawer shows exactly the plan board.json carries.
+  // Matched in order: an index fund is an index before it is a dex, a cross-chain bridge is a
+  // bridge before it is a chain.
+  var CATEGORY_PLANS = [
+    {
+      match: ['curator', 'allocator', 'onchain capital'],
+      weekly: 'a deposit, a rebalance or a vote',
+      core: [
+        { text: "Deposit {capital} into a {name} vault on {chain} and read the curator's allocation page first: a vault is only as good as the curator's picks, so know what you are holding.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: "Check the vault's allocation once a week and note any rebalancing; a curator that moves capital between markets is the one the snapshots notice.", cost: 'no fee to check', time: '10 minutes a week' },
+        { text: 'Deposit a second, smaller amount into a different vault of the same curator after two weeks, so the record shows more than one position.', cost: '{half} of capital and {gas}', time: '15 minutes' }
+      ]
+    },
+    {
+      match: ['lend', 'cdp', 'collateral'],
+      weekly: 'a deposit, a borrow, a repayment or a vote',
+      core: [
+        { text: 'Supply {capital} of USDC to {name} on {chain} as collateral and note the liquidation price the app shows; stay well above it.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Borrow a small amount — no more than a third of what you supplied — against the position, then repay half of it a week later, so the record shows both sides of the market.', cost: 'the borrowed amount plus {gas} per transaction', time: '10 minutes a week' },
+        { text: "Supply a second asset the app accepts, such as wrapped ETH, and keep the account's health factor above 2 at all times.", cost: '{half} of capital and {gas}', time: '15 minutes' }
+      ]
+    },
+    {
+      match: ['index'],
+      weekly: 'a purchase or a rebalance',
+      core: [
+        { text: "Buy {capital} of {name}'s index token on {chain} and hold it in the farm wallet.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: "Check the index's composition once a week and note any rebalancing; an index farm follows its constituents.", cost: 'no fee to check', time: '10 minutes a week' },
+        { text: 'Add a second, smaller purchase after a month to show continued accumulation rather than a single buy.', cost: '{half} of capital and {gas}', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['dexs', 'liquidity manager'],
+      weekly: 'a swap, a deposit or a withdrawal',
+      core: [
+        { text: "Provide {capital} of liquidity to {name}'s deepest pool on {chain} in a narrow range around the current price, so the position earns fees from the first day.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Swap a small amount through {name} once a week — even $5 counts — so the record shows trading activity as well as liquidity.', cost: 'about $5 per swap and {gas}', time: '5 minutes a week' },
+        { text: 'When the price moves out of the range, withdraw and re-deposit around the new price instead of leaving a dead range to sit.', cost: '{gas} per transaction', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['yield', 'leveraged', 'farm'],
+      weekly: 'a deposit, a claim, a compound or a withdrawal',
+      core: [
+        { text: "Deposit {capital} of USDC into {name}'s highest-TVL vault on {chain} and read the strategy page so you know what the vault actually does with it.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: "Claim or compound the vault's yield once a week instead of letting it sit unclaimed; a claimed reward is a second on-chain action.", cost: '{gas} per claim', time: '10 minutes a week' },
+        { text: 'Withdraw a small test amount — about $10 — after the first week to confirm the exit works, then redeposit it.', cost: 'about $10 plus {gas}', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['rwa'],
+      weekly: 'a mint, a transfer or a claim',
+      core: [
+        { text: "Complete {name}'s onboarding on {chain} first — most real-world-asset protocols ask for an identity check before they let you mint, so do it early and keep the approval.", cost: 'no fee to onboard', time: '30 minutes' },
+        { text: "Mint {capital} of the protocol's yield-bearing asset and hold it; the yield accrues to the token itself, so there is nothing to claim each week.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Read the redemption terms before you mint: note the minimum hold, the redemption window and any fee, and keep a note of them in the farm log.', cost: 'no fee to check', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['basis'],
+      weekly: 'a deposit or a withdrawal',
+      core: [
+        { text: "Deposit {capital} of USDC into {name}'s basis position on {chain} and note the funding rate the app shows at entry.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Hold the position through at least one full funding cycle and check the rate each week; a basis trade earns while funding stays positive.', cost: 'no fee to check', time: '10 minutes a week' },
+        { text: 'Withdraw a small test amount after the first month to confirm the exit path, then redeposit it if the rate still pays.', cost: 'about $10 plus {gas}', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['derivative'],
+      weekly: 'a trade or a close',
+      core: [
+        { text: 'Deposit {capital} of USDC as margin on {name} on {chain} and open one small hedge — a tenth of the margin at most — so the position is live without risking the farm.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Close and reopen the hedge once a week instead of leaving one trade open for a month; each close is a qualifying action.', cost: '{gas} per trade', time: '10 minutes a week' },
+        { text: 'Check the funding rate before each trade and skip the week when it is sharply negative; paying funding to hold a hedge eats the farm.', cost: 'no fee to check', time: '5 minutes a week' }
+      ]
+    },
+    {
+      match: ['staking', 'restak'],
+      weekly: 'a stake, an unstake or a claim',
+      core: [
+        { text: "Stake {capital} of the chain's staking asset through {name} on {chain} and keep the receipt token the protocol issues.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Claim the staking rewards once a week and restake them, so the record shows repeated staking activity rather than one deposit.', cost: '{gas} per claim', time: '10 minutes a week' },
+        { text: 'Check which validators or operators the protocol delegates to and note any change; a staking position follows its operators.', cost: 'no fee to check', time: '10 minutes a week' }
+      ]
+    },
+    {
+      match: ['stable'],
+      weekly: 'a mint, a redeem or a swap',
+      core: [
+        { text: 'Mint {capital} of the stable asset through {name} on {chain} and hold it in the farm wallet.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Swap a small amount of the stable asset for USDC and back once a week so the record shows the token moving, not just sitting.', cost: 'about $5 per swap and {gas}', time: '5 minutes a week' },
+        { text: 'Redeem a $10 test amount after the first month to confirm the peg and the redemption path work.', cost: 'about $10 plus {gas}', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['prediction'],
+      weekly: 'a market position',
+      core: [
+        { text: 'Fund the farm wallet with {capital} on {chain} and place one small position on a {name} market that resolves within the month.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Place a second position on the opposite side of a different market so the record shows more than one outcome.', cost: '{half} of capital and {gas}', time: '10 minutes' },
+        { text: "Claim any winnings from the market's own page once it resolves and redeposit them into the next market.", cost: '{gas} per claim', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['bridge'],
+      weekly: 'a bridge in either direction',
+      core: [
+        { text: 'Bridge {capital} of USDC to {chain} through {name} and use the bridged funds in its app the same day.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Bridge back a small amount the following week so the record shows traffic in both directions.', cost: 'about $10 plus {gas}', time: '10 minutes' },
+        { text: 'Try a second route — a different destination chain {name} serves — once, to widen the activity.', cost: '{half} of capital and {gas}', time: '15 minutes' }
+      ]
+    },
+    {
+      match: ['btc'],
+      weekly: 'a deposit, a mint or a swap',
+      core: [
+        { text: 'Deposit {capital} of BTC or a wrapped equivalent into {name} on {chain} and mint its BTC-backed asset.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Check the peg once a week and note any drift; a BTC-backed asset that holds its peg is the one worth holding.', cost: 'no fee to check', time: '5 minutes a week' },
+        { text: "Use the minted asset in one of {name}'s own pools or vaults rather than leaving it idle in the wallet.", cost: '{gas} per transaction', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['cedefi'],
+      weekly: 'a deposit or a withdrawal',
+      core: [
+        { text: 'Deposit {capital} into {name} on {chain} and read the custody note first: a CeDeFi position is only as safe as the custodian behind it.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Check the yield source the app states — lending, staking or basis — and confirm it matches what the protocol pays.', cost: 'no fee to check', time: '10 minutes' },
+        { text: 'Withdraw a small test amount after the first week to confirm the exit works before the position grows.', cost: 'about $10 plus {gas}', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['chain'],
+      weekly: 'a swap, a deposit or a vote',
+      core: [
+        { text: "Bridge {capital} of USDC onto {chain} through the chain's own bridge and use it in {name}'s app the same day.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Make one on-chain action a week on {chain} — a swap, a deposit or a vote in an app built on it.', cost: '{gas} per action', time: '10 minutes a week' },
+        { text: "Hold a small balance of the chain's gas token in the farm wallet so a week is never missed for want of gas.", cost: 'about $5 of the gas token', time: '5 minutes' }
+      ]
+    },
+    {
+      match: ['insurance'],
+      weekly: 'a cover purchase or a claim check',
+      core: [
+        { text: 'Buy {capital} of cover from {name} on {chain} for a protocol you already use, and keep the policy receipt.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: "Read the policy's exclusions before you buy: know exactly which events it pays for and which it does not.", cost: 'no fee to check', time: '10 minutes' },
+        { text: 'Read the claim process once — file nothing, just read it — so a real claim would not be your first time through the form.', cost: 'no fee to check', time: '10 minutes' }
+      ]
+    },
+    {
+      match: ['payment', 'card'],
+      weekly: 'a payment',
+      core: [
+        { text: 'Fund the farm wallet with {capital} on {chain} and make one real payment through {name}.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Repeat the payment once a week with a small amount, so the record shows regular use rather than a single transaction.', cost: 'about $5 per payment and {gas}', time: '5 minutes a week' },
+        { text: 'Keep the receipt for every payment in the farm log; a payments farm is proved by its history.', cost: 'nothing but the log', time: '5 minutes' }
+      ]
+    },
+    {
+      match: ['governance'],
+      weekly: 'a vote or a claim',
+      core: [
+        { text: "Deposit {capital} into {name}'s governance vault on {chain} and delegate the voting power it gives you.", cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Vote on every proposal {name} puts up while you farm, even the routine ones; an empty ballot is not participation.', cost: '{gas} per vote', time: '10 minutes a week' },
+        { text: 'Claim the governance incentives once a week and redeposit them into the vault.', cost: '{gas} per claim', time: '10 minutes a week' }
+      ]
+    },
+    {
+      match: ['otc'],
+      weekly: 'a listing or a trade',
+      core: [
+        { text: 'List a small amount — about {capital} — for sale through {name} on {chain} and note the spread the marketplace quotes.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+        { text: 'Complete one OTC trade, even a small one, so the record shows a settled deal rather than a listing alone.', cost: '{gas} per trade', time: '10 minutes' },
+        { text: 'Check the escrow terms before you trade: know who holds the funds while the deal settles.', cost: 'no fee to check', time: '10 minutes' }
+      ]
+    }
+  ];
+  var FALLBACK_PLAN = {
+    weekly: 'a deposit, a swap or a vote',
+    core: [
+      { text: 'Deposit {capital} of USDC into {name} on {chain} and keep the position open.', cost: '{capital} of capital and {gas}', time: '15 minutes to set up' },
+      { text: "Use the position once a week inside {name}'s app — a deposit, a swap or a vote — so the record shows a live position.", cost: '{gas} per action', time: '10 minutes a week' }
+    ]
+  };
+  function fill(tpl, p, capital, chain, gas, hold) {
+    var vars = { name: p.name, capital: '$' + capital, half: '$' + Math.round(capital / 2), chain: chain, gas: gas, hold: String(hold) };
+    function sub(s) { return s.replace(/\{(name|capital|half|chain|gas|hold)\}/g, function (m, k) { return vars[k] === undefined ? '' : vars[k]; }); }
+    return { text: sub(tpl.text), cost: sub(tpl.cost), time: sub(tpl.time) };
   }
-  function weeklyActionFor(p) {
-    var c = (p.category || '').toLowerCase();
-    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'a deposit, a borrow, a repayment or a vote';
-    if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0) return 'a swap, a deposit or a withdrawal';
-    if (c.indexOf('bridge') >= 0) return 'a bridge in either direction';
-    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'a stake, an unstake or a claim';
-    if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0 || c.indexOf('options') >= 0) return 'a trade or a close';
-    if (c.indexOf('prediction') >= 0) return 'a market position';
-    if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0 || c.indexOf('onchain capital') >= 0) return 'a deposit, a rebalance or a vote';
-    if (c.indexOf('stable') >= 0) return 'a mint, a redeem or a swap';
-    if (c.indexOf('rwa') >= 0) return 'a mint, a transfer or a claim';
-    if (c.indexOf('basis') >= 0) return 'a deposit or a withdrawal';
-    return 'a deposit, a swap or a vote';
+  function planFor(category) {
+    var c = (category || '').toLowerCase();
+    for (var i = 0; i < CATEGORY_PLANS.length; i++) {
+      var entry = CATEGORY_PLANS[i];
+      for (var j = 0; j < entry.match.length; j++) {
+        if (c.indexOf(entry.match[j]) >= 0) return { core: entry.core, weekly: entry.weekly };
+      }
+    }
+    return FALLBACK_PLAN;
   }
   function stepText(step) {
     var s = step.text + ' Cost: ' + step.cost + '. Time: ' + step.time + '.';
@@ -141,19 +307,24 @@
     var capital = capitalFor(p);
     var hold = holdDaysFor(p.age_days);
     var gas = gasFor(chain);
+    var plan = planFor(p.category);
     var steps = [
-      { text: 'Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', cost: 'under $3 of gas for the first transaction on ' + chain, time: '5 minutes' },
-      { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and ' + gas, time: '15 minutes to set up' },
-      { text: 'Make one qualifying action each week, such as ' + weeklyActionFor(p) + '.', cost: gas + ' a week', time: '10 minutes a week' },
-      { text: 'Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
+      { text: 'Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', cost: 'under $3 of gas for the first transaction on ' + chain, time: '5 minutes' }
+    ];
+    plan.core.forEach(function (tpl) { steps.push(fill(tpl, p, capital, chain, gas, hold)); });
+    steps.push(
+      { text: 'Make one qualifying action each week, such as ' + plan.weekly + '.', cost: gas + ' a week', time: '10 minutes a week' },
+      { text: 'Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' }
+    );
+    if (p.chains && p.chains.length > 1) {
+      var second = p.chains[1];
+      steps.push({ text: 'Repeat the core action on ' + second + ' too, since most snapshots count activity per chain.', cost: '$' + Math.round(capital / 2) + ' of capital and ' + gasFor(second), time: '15 minutes' });
+    }
+    steps.push(
       { text: "Check the protocol's own points, quests or rewards page once a week and finish any task it lists.", cost: 'no fee to check', time: '10 minutes a week' },
       { text: "Before you withdraw, open the protocol's own page and claim only from the link it publishes; never pay anyone to claim for you.", cost: 'no fee to check, and never pay to claim', time: '10 minutes' },
       { text: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', cost: 'nothing but the log', time: '5 minutes' }
-    ];
-    if (p.chains && p.chains.length > 1) {
-      var second = p.chains[1];
-      steps.splice(3, 0, { text: 'Repeat the core action on ' + second + ' too, since most snapshots count activity per chain.', cost: '$' + Math.round(capital / 2) + ' of capital and ' + gasFor(second), time: '15 minutes' });
-    }
+    );
     return steps.map(stepText);
   }
 
@@ -349,6 +520,40 @@
     );
   }
 
+  // A worked example: the formula applied to the current rank-1 row with its own numbers, so a
+  // reader can check the arithmetic. It follows the sandbox sliders when they move; at the defaults
+  // it is the number board.json carries for rank 1.
+  function workedExample() {
+    var row = DATA.rows[0];
+    if (!row) return null;
+    var calib = DATA.calibration.by_category[row.category] || null;
+    var useCategory = calib && calib.n >= MODEL.min_live_for_category;
+    var source = useCategory
+      ? 'median mcap/TVL of ' + calib.n + ' live ' + row.category + ' protocols'
+      : 'median mcap/TVL of all live protocols';
+    var base = row.tvl_usd * row.base_multiple * state.multScale;
+    var growth = clampGrowth(row.change_7d);
+    var growthMult = 1 + state.growthWeight * Math.tanh(growth / MODEL.growth_scale);
+    var maturity = row.age_days === null || row.age_days === undefined
+      ? MODEL.unknown_age_multiplier
+      : MODEL.maturity_floor + (Math.log(1 + Math.min(Math.max(row.age_days, 0), MODEL.maturity_days)) / Math.log(1 + MODEL.maturity_days)) * MODEL.maturity_range;
+    var implied = Math.max(1, Math.round(base * growthMult * maturity));
+    var matches = !sandboxActive() && implied === row.implied_value_usd;
+    return el('div', { class: 'worked' },
+      el('h3', { text: 'Worked example: rank 1, ' + row.name }),
+      el('p', { class: 'sub', text: "The same formula, with rank 1's own numbers — check the arithmetic:" }),
+      el('div', { class: 'equation' },
+        el('div', null, el('span', { text: 'TVL' }), el('b', { class: 'num', text: fmtUsd(row.tvl_usd) })),
+        el('div', null, el('span', { text: 'Base multiple (' + source + ')' }), el('b', { class: 'num', text: row.base_multiple.toFixed(4) })),
+        el('div', null, el('span', { text: 'Base value (TVL x multiple)' }), el('b', { class: 'num', text: fmtUsd(base) })),
+        el('div', null, el('span', { text: 'Seven-day growth ' + fmtPct(row.change_7d) + ' → growth multiplier' }), el('b', { class: 'num', text: growthMult.toFixed(4) })),
+        el('div', null, el('span', { text: 'Age ' + fmtAge(row.age_days) + ' with no token → maturity multiplier' }), el('b', { class: 'num', text: maturity.toFixed(4) })),
+        el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(implied) }))
+      ),
+      el('p', { class: 'sub', text: fmtUsd(row.tvl_usd) + ' x ' + row.base_multiple.toFixed(4) + ' x ' + growthMult.toFixed(4) + ' x ' + maturity.toFixed(4) + ' = ' + fmtUsd(implied) + (sandboxActive() ? ". Sandbox on: the example follows the sliders; reset the model to see the board's own number." : (matches ? ', the same number board.json carries for rank 1.' : ', which differs from the board: the data would be stale.')) })
+    );
+  }
+
   function modelPanel() {
     var m = MODEL;
     var calib = DATA.calibration;
@@ -367,6 +572,7 @@
         'implied = round( tvl_usd x base_multiple x (1 + ' + m.growth_weight + ' x tanh(clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / ' + m.growth_scale + ')) x (0.55 + 0.45 x ln(1 + min(age_days, 1095)) / ln(1096)) )'
       ),
       el('p', { class: 'sub', text: 'The base multiple is not a guess: it is the median market cap per dollar of TVL that live-token protocols in the same category already trade at, computed from this snapshot (overall median ' + calib.overall_median.toFixed(3) + '; ' + calibText + '). Growth is winsorised and saturating, so one week\'s spike cannot carry the board. Age is the time since the protocol was first listed; an unknown age scores 0.70, below the 25th percentile of known ages. TVL and seven-day growth come from the snapshot.' }),
+      workedExample(),
       el('div', { class: 'sandbox' },
         el('label', null, el('span', { text: 'Base multiple scale' }), multSlider, multOut),
         el('label', null, el('span', { text: 'Growth weight' }), growthSlider, growthOut),

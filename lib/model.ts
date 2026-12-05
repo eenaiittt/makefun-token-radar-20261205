@@ -387,69 +387,498 @@ function gasFor(chain: string): string {
   return 'about $2 of gas';
 }
 
-/** The category's core action, in the words a farmer can follow. */
-function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
-  const c = (p.category ?? '').toLowerCase();
-  const name = p.name;
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
-  if (c.includes('dex') || c.includes('yield aggregator') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
-  if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
-  if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt.`;
-  if (c.includes('perpetual') || c.includes('derivative') || c.includes('options')) return `Deposit $${capital} of USDC as margin on ${name} and open one small hedge.`;
-  if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name}.`;
-  if (c.includes('curator') || c.includes('allocator') || c.includes('onchain capital')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
-  if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
-  if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
-  if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
-  if (c.includes('basis')) return `Deposit $${capital} of USDC into ${name}'s basis position on ${chain} and keep it open.`;
-  if (c.includes('launchpad')) return `Join ${name}'s next launch allocation on ${chain} with $${capital} and complete its entry tasks.`;
-  if (c.includes('gaming') || c.includes('social') || c.includes('sofi')) return `Create an account on ${name}, connect the farm wallet, and complete one daily action on ${chain}.`;
-  if (c.includes('oracle')) return `Use ${name}'s feed in one transaction on ${chain} and hold the position it prices.`;
-  if (c.includes('nft')) return `Mint or list one item through ${name} on ${chain} for about $${capital}.`;
-  return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
+/** A farm step template: {name}, {capital}, {half}, {chain}, {gas} and {hold} are filled from the protocol's own record. */
+export interface PlanTemplate {
+  text: string;
+  cost: string;
+  time: string;
 }
 
-/** The category's weekly qualifying action, so the plan is not the same verb every week. */
-function weeklyActionFor(p: SnapshotProtocol): string {
-  const c = (p.category ?? '').toLowerCase();
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return 'a deposit, a borrow, a repayment or a vote';
-  if (c.includes('dex') || c.includes('yield')) return 'a swap, a deposit or a withdrawal';
-  if (c.includes('bridge')) return 'a bridge in either direction';
-  if (c.includes('staking') || c.includes('restak')) return 'a stake, an unstake or a claim';
-  if (c.includes('perpetual') || c.includes('derivative') || c.includes('options')) return 'a trade or a close';
-  if (c.includes('prediction')) return 'a market position';
-  if (c.includes('curator') || c.includes('allocator') || c.includes('onchain capital')) return 'a deposit, a rebalance or a vote';
-  if (c.includes('stable')) return 'a mint, a redeem or a swap';
-  if (c.includes('rwa')) return 'a mint, a transfer or a claim';
-  if (c.includes('basis')) return 'a deposit or a withdrawal';
-  return 'a deposit, a swap or a vote';
+/** One category's plan: its core steps and its weekly qualifying action. */
+export interface CategoryPlan {
+  core: PlanTemplate[];
+  weekly: string;
+}
+
+/** One row of the category table: the substrings that select it, in order, and its plan. */
+interface CategoryPlanEntry {
+  match: string[];
+  core: PlanTemplate[];
+  weekly: string;
 }
 
 /**
- * A protocol's farm plan: six or seven steps, each an action with a cost and a time. The plan is
- * derived from the protocol's own record (category, chains, TVL, age), never from a hand-written list
- * of names. A multi-chain protocol gets one extra step: repeat the core action on its second chain.
+ * The farm plan per category: concrete steps for what to do with this kind of protocol, each with
+ * what it costs and how long it takes. The steps are templates filled from the protocol's own record
+ * (name, capital, chain, gas, hold) — no protocol name is special-cased, and a category the table
+ * does not name falls through to the generic plan at the end. The table is matched in order: an
+ * index fund is an index before it is a dex, a cross-chain bridge is a bridge before it is a chain.
+ */
+const CATEGORY_PLANS: CategoryPlanEntry[] = [
+  {
+    match: ['curator', 'allocator', 'onchain capital'],
+    weekly: 'a deposit, a rebalance or a vote',
+    core: [
+      {
+        text: "Deposit {capital} into a {name} vault on {chain} and read the curator's allocation page first: a vault is only as good as the curator's picks, so know what you are holding.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: "Check the vault's allocation once a week and note any rebalancing; a curator that moves capital between markets is the one the snapshots notice.",
+        cost: 'no fee to check',
+        time: '10 minutes a week',
+      },
+      {
+        text: 'Deposit a second, smaller amount into a different vault of the same curator after two weeks, so the record shows more than one position.',
+        cost: '{half} of capital and {gas}',
+        time: '15 minutes',
+      },
+    ],
+  },
+  {
+    match: ['lend', 'cdp', 'collateral'],
+    weekly: 'a deposit, a borrow, a repayment or a vote',
+    core: [
+      {
+        text: 'Supply {capital} of USDC to {name} on {chain} as collateral and note the liquidation price the app shows; stay well above it.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Borrow a small amount — no more than a third of what you supplied — against the position, then repay half of it a week later, so the record shows both sides of the market.',
+        cost: 'the borrowed amount plus {gas} per transaction',
+        time: '10 minutes a week',
+      },
+      {
+        text: "Supply a second asset the app accepts, such as wrapped ETH, and keep the account's health factor above 2 at all times.",
+        cost: '{half} of capital and {gas}',
+        time: '15 minutes',
+      },
+    ],
+  },
+  {
+    match: ['index'],
+    weekly: 'a purchase or a rebalance',
+    core: [
+      {
+        text: "Buy {capital} of {name}'s index token on {chain} and hold it in the farm wallet.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: "Check the index's composition once a week and note any rebalancing; an index farm follows its constituents.",
+        cost: 'no fee to check',
+        time: '10 minutes a week',
+      },
+      {
+        text: 'Add a second, smaller purchase after a month to show continued accumulation rather than a single buy.',
+        cost: '{half} of capital and {gas}',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['dexs', 'liquidity manager'],
+    weekly: 'a swap, a deposit or a withdrawal',
+    core: [
+      {
+        text: "Provide {capital} of liquidity to {name}'s deepest pool on {chain} in a narrow range around the current price, so the position earns fees from the first day.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Swap a small amount through {name} once a week — even $5 counts — so the record shows trading activity as well as liquidity.',
+        cost: 'about $5 per swap and {gas}',
+        time: '5 minutes a week',
+      },
+      {
+        text: 'When the price moves out of the range, withdraw and re-deposit around the new price instead of leaving a dead range to sit.',
+        cost: '{gas} per transaction',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['yield', 'leveraged', 'farm'],
+    weekly: 'a deposit, a claim, a compound or a withdrawal',
+    core: [
+      {
+        text: "Deposit {capital} of USDC into {name}'s highest-TVL vault on {chain} and read the strategy page so you know what the vault actually does with it.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: "Claim or compound the vault's yield once a week instead of letting it sit unclaimed; a claimed reward is a second on-chain action.",
+        cost: '{gas} per claim',
+        time: '10 minutes a week',
+      },
+      {
+        text: 'Withdraw a small test amount — about $10 — after the first week to confirm the exit works, then redeposit it.',
+        cost: 'about $10 plus {gas}',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['rwa'],
+    weekly: 'a mint, a transfer or a claim',
+    core: [
+      {
+        text: "Complete {name}'s onboarding on {chain} first — most real-world-asset protocols ask for an identity check before they let you mint, so do it early and keep the approval.",
+        cost: 'no fee to onboard',
+        time: '30 minutes',
+      },
+      {
+        text: "Mint {capital} of the protocol's yield-bearing asset and hold it; the yield accrues to the token itself, so there is nothing to claim each week.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Read the redemption terms before you mint: note the minimum hold, the redemption window and any fee, and keep a note of them in the farm log.',
+        cost: 'no fee to check',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['basis'],
+    weekly: 'a deposit or a withdrawal',
+    core: [
+      {
+        text: "Deposit {capital} of USDC into {name}'s basis position on {chain} and note the funding rate the app shows at entry.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Hold the position through at least one full funding cycle and check the rate each week; a basis trade earns while funding stays positive.',
+        cost: 'no fee to check',
+        time: '10 minutes a week',
+      },
+      {
+        text: 'Withdraw a small test amount after the first month to confirm the exit path, then redeposit it if the rate still pays.',
+        cost: 'about $10 plus {gas}',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['derivative'],
+    weekly: 'a trade or a close',
+    core: [
+      {
+        text: 'Deposit {capital} of USDC as margin on {name} on {chain} and open one small hedge — a tenth of the margin at most — so the position is live without risking the farm.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Close and reopen the hedge once a week instead of leaving one trade open for a month; each close is a qualifying action.',
+        cost: '{gas} per trade',
+        time: '10 minutes a week',
+      },
+      {
+        text: 'Check the funding rate before each trade and skip the week when it is sharply negative; paying funding to hold a hedge eats the farm.',
+        cost: 'no fee to check',
+        time: '5 minutes a week',
+      },
+    ],
+  },
+  {
+    match: ['staking', 'restak'],
+    weekly: 'a stake, an unstake or a claim',
+    core: [
+      {
+        text: "Stake {capital} of the chain's staking asset through {name} on {chain} and keep the receipt token the protocol issues.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Claim the staking rewards once a week and restake them, so the record shows repeated staking activity rather than one deposit.',
+        cost: '{gas} per claim',
+        time: '10 minutes a week',
+      },
+      {
+        text: 'Check which validators or operators the protocol delegates to and note any change; a staking position follows its operators.',
+        cost: 'no fee to check',
+        time: '10 minutes a week',
+      },
+    ],
+  },
+  {
+    match: ['stable'],
+    weekly: 'a mint, a redeem or a swap',
+    core: [
+      {
+        text: 'Mint {capital} of the stable asset through {name} on {chain} and hold it in the farm wallet.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Swap a small amount of the stable asset for USDC and back once a week so the record shows the token moving, not just sitting.',
+        cost: 'about $5 per swap and {gas}',
+        time: '5 minutes a week',
+      },
+      {
+        text: 'Redeem a $10 test amount after the first month to confirm the peg and the redemption path work.',
+        cost: 'about $10 plus {gas}',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['prediction'],
+    weekly: 'a market position',
+    core: [
+      {
+        text: 'Fund the farm wallet with {capital} on {chain} and place one small position on a {name} market that resolves within the month.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Place a second position on the opposite side of a different market so the record shows more than one outcome.',
+        cost: '{half} of capital and {gas}',
+        time: '10 minutes',
+      },
+      {
+        text: "Claim any winnings from the market's own page once it resolves and redeposit them into the next market.",
+        cost: '{gas} per claim',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['bridge'],
+    weekly: 'a bridge in either direction',
+    core: [
+      {
+        text: 'Bridge {capital} of USDC to {chain} through {name} and use the bridged funds in its app the same day.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Bridge back a small amount the following week so the record shows traffic in both directions.',
+        cost: 'about $10 plus {gas}',
+        time: '10 minutes',
+      },
+      {
+        text: 'Try a second route — a different destination chain {name} serves — once, to widen the activity.',
+        cost: '{half} of capital and {gas}',
+        time: '15 minutes',
+      },
+    ],
+  },
+  {
+    match: ['btc'],
+    weekly: 'a deposit, a mint or a swap',
+    core: [
+      {
+        text: 'Deposit {capital} of BTC or a wrapped equivalent into {name} on {chain} and mint its BTC-backed asset.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Check the peg once a week and note any drift; a BTC-backed asset that holds its peg is the one worth holding.',
+        cost: 'no fee to check',
+        time: '5 minutes a week',
+      },
+      {
+        text: "Use the minted asset in one of {name}'s own pools or vaults rather than leaving it idle in the wallet.",
+        cost: '{gas} per transaction',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['cedefi'],
+    weekly: 'a deposit or a withdrawal',
+    core: [
+      {
+        text: 'Deposit {capital} into {name} on {chain} and read the custody note first: a CeDeFi position is only as safe as the custodian behind it.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Check the yield source the app states — lending, staking or basis — and confirm it matches what the protocol pays.',
+        cost: 'no fee to check',
+        time: '10 minutes',
+      },
+      {
+        text: 'Withdraw a small test amount after the first week to confirm the exit works before the position grows.',
+        cost: 'about $10 plus {gas}',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['chain'],
+    weekly: 'a swap, a deposit or a vote',
+    core: [
+      {
+        text: "Bridge {capital} of USDC onto {chain} through the chain's own bridge and use it in {name}'s app the same day.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Make one on-chain action a week on {chain} — a swap, a deposit or a vote in an app built on it.',
+        cost: '{gas} per action',
+        time: '10 minutes a week',
+      },
+      {
+        text: "Hold a small balance of the chain's gas token in the farm wallet so a week is never missed for want of gas.",
+        cost: 'about $5 of the gas token',
+        time: '5 minutes',
+      },
+    ],
+  },
+  {
+    match: ['insurance'],
+    weekly: 'a cover purchase or a claim check',
+    core: [
+      {
+        text: 'Buy {capital} of cover from {name} on {chain} for a protocol you already use, and keep the policy receipt.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: "Read the policy's exclusions before you buy: know exactly which events it pays for and which it does not.",
+        cost: 'no fee to check',
+        time: '10 minutes',
+      },
+      {
+        text: 'Read the claim process once — file nothing, just read it — so a real claim would not be your first time through the form.',
+        cost: 'no fee to check',
+        time: '10 minutes',
+      },
+    ],
+  },
+  {
+    match: ['payment', 'card'],
+    weekly: 'a payment',
+    core: [
+      {
+        text: 'Fund the farm wallet with {capital} on {chain} and make one real payment through {name}.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Repeat the payment once a week with a small amount, so the record shows regular use rather than a single transaction.',
+        cost: 'about $5 per payment and {gas}',
+        time: '5 minutes a week',
+      },
+      {
+        text: 'Keep the receipt for every payment in the farm log; a payments farm is proved by its history.',
+        cost: 'nothing but the log',
+        time: '5 minutes',
+      },
+    ],
+  },
+  {
+    match: ['governance'],
+    weekly: 'a vote or a claim',
+    core: [
+      {
+        text: "Deposit {capital} into {name}'s governance vault on {chain} and delegate the voting power it gives you.",
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Vote on every proposal {name} puts up while you farm, even the routine ones; an empty ballot is not participation.',
+        cost: '{gas} per vote',
+        time: '10 minutes a week',
+      },
+      {
+        text: 'Claim the governance incentives once a week and redeposit them into the vault.',
+        cost: '{gas} per claim',
+        time: '10 minutes a week',
+      },
+    ],
+  },
+  {
+    match: ['otc'],
+    weekly: 'a listing or a trade',
+    core: [
+      {
+        text: 'List a small amount — about {capital} — for sale through {name} on {chain} and note the spread the marketplace quotes.',
+        cost: '{capital} of capital and {gas}',
+        time: '15 minutes to set up',
+      },
+      {
+        text: 'Complete one OTC trade, even a small one, so the record shows a settled deal rather than a listing alone.',
+        cost: '{gas} per trade',
+        time: '10 minutes',
+      },
+      {
+        text: 'Check the escrow terms before you trade: know who holds the funds while the deal settles.',
+        cost: 'no fee to check',
+        time: '10 minutes',
+      },
+    ],
+  },
+];
+
+/** The generic plan for a category the table does not name. */
+const FALLBACK_PLAN: CategoryPlan = {
+  weekly: 'a deposit, a swap or a vote',
+  core: [
+    {
+      text: 'Deposit {capital} of USDC into {name} on {chain} and keep the position open.',
+      cost: '{capital} of capital and {gas}',
+      time: '15 minutes to set up',
+    },
+    {
+      text: "Use the position once a week inside {name}'s app — a deposit, a swap or a vote — so the record shows a live position.",
+      cost: '{gas} per action',
+      time: '10 minutes a week',
+    },
+  ],
+};
+
+/** Fill a template's placeholders from the protocol's own record. */
+function fill(tpl: PlanTemplate, p: SnapshotProtocol, capital: number, chain: string, gas: string, hold: number): FarmStep {
+  const vars: Record<string, string> = {
+    name: p.name,
+    capital: '$' + String(capital),
+    half: '$' + String(Math.round(capital / 2)),
+    chain,
+    gas,
+    hold: String(hold),
+  };
+  const sub = (s: string): string => s.replace(/\{(name|capital|half|chain|gas|hold)\}/g, (_, k: string) => vars[k] ?? '');
+  return { text: sub(tpl.text), cost: sub(tpl.cost), time: sub(tpl.time) };
+}
+
+/** A category's farm plan: the first table row whose substrings its name carries, else the fallback. */
+export function planFor(category: string | null): CategoryPlan {
+  const c = (category ?? '').toLowerCase();
+  for (const entry of CATEGORY_PLANS) {
+    if (entry.match.some((m) => c.includes(m))) return { core: entry.core, weekly: entry.weekly };
+  }
+  return FALLBACK_PLAN;
+}
+
+/**
+ * A protocol's farm plan: nine or ten steps, each an action with a cost and a time. A fresh wallet
+ * first, then the category's own core steps (what to do with this kind of protocol, in its own
+ * words), one qualifying action a week, a hold of 30-60 days by age, a repeat on a second chain when
+ * the protocol runs on more than one, then the points page, the claim warning and the farm log. The
+ * plan is derived from the protocol's own record (category, chains, TVL, age), never from a
+ * hand-written list of names.
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
   const gas = gasFor(chain);
-  const action = actionFor(p, capital, chain);
-  const weekly = weeklyActionFor(p);
+  const plan = planFor(p.category);
   const steps: FarmStep[] = [
     {
       text: `Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`,
       cost: `under $3 of gas for the first transaction on ${chain}`,
       time: '5 minutes',
     },
+    ...plan.core.map((tpl) => fill(tpl, p, capital, chain, gas, hold)),
     {
-      text: action,
-      cost: `$${capital} of capital and ${gas}`,
-      time: '15 minutes to set up',
-    },
-    {
-      text: `Make one qualifying action each week, such as ${weekly}.`,
+      text: `Make one qualifying action each week, such as ${plan.weekly}.`,
       cost: `${gas} a week`,
       time: '10 minutes a week',
     },
@@ -458,6 +887,16 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       cost: `the $${capital} stays in the position`,
       time: `${hold} days`,
     },
+  ];
+  if (p.chains.length > 1) {
+    const second = p.chains[1]!;
+    steps.push({
+      text: `Repeat the core action on ${second} too, since most snapshots count activity per chain.`,
+      cost: `$${Math.round(capital / 2)} of capital and ${gasFor(second)}`,
+      time: '15 minutes',
+    });
+  }
+  steps.push(
     {
       text: `Check the protocol's own points, quests or rewards page once a week and finish any task it lists.`,
       cost: 'no fee to check',
@@ -473,15 +912,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       cost: 'nothing but the log',
       time: '5 minutes',
     },
-  ];
-  if (p.chains.length > 1) {
-    const second = p.chains[1]!;
-    steps.splice(3, 0, {
-      text: `Repeat the core action on ${second} too, since most snapshots count activity per chain.`,
-      cost: `$${Math.round(capital / 2)} of capital and ${gasFor(second)}`,
-      time: '15 minutes',
-    });
-  }
+  );
   return steps;
 }
 

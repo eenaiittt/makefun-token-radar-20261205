@@ -104,6 +104,10 @@ tbody tr.top3 td:first-child { font-weight: 700; color: var(--accent); }
 .watch { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
 
 .model { margin-top: var(--step-4); padding: var(--step-5); display: grid; gap: var(--step-3); }
+.worked { padding-top: var(--step-3); border-top: 1px solid var(--border); display: grid; gap: var(--step-2); }
+.worked h3 { font-size: 16px; }
+.noscript { max-width: 720px; margin: var(--step-7) auto; padding: var(--step-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); display: grid; gap: var(--step-3); }
+.noscript p { color: var(--muted); font-family: var(--font-num); font-size: 13px; overflow-wrap: anywhere; }
 .formula { font-family: var(--font-num); font-size: 13px; line-height: 1.7; color: var(--muted); overflow-wrap: anywhere; }
 .sandbox { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--step-4); padding-top: var(--step-3); border-top: 1px solid var(--border); }
 .sandbox label { display: grid; gap: var(--step-1); color: var(--muted); font-size: 12px; }
